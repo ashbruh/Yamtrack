@@ -1,0 +1,67 @@
+name: "Fork: sync upstream dev"
+
+# Merges FuzzyGrim/Yamtrack `dev` into this fork's `mobile` branch every day.
+# The fork only adds new files (src/yamtrack_ext, .github/ashbruh, ashbruh-*
+# workflows), so merges don't conflict. If one ever does, the run fails and an
+# issue is opened instead of pushing anything.
+on:
+  schedule:
+    - cron: "41 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: fork-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: mobile
+          fetch-depth: 0
+          token: ${{ secrets.FORK_SYNC_TOKEN || github.token }}
+
+      - name: Merge upstream dev
+        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream https://github.com/FuzzyGrim/Yamtrack.git
+          git fetch --no-tags upstream dev
+          if git merge-base --is-ancestor upstream/dev HEAD; then
+            echo "Already up to date with upstream dev."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          upstream_sha=$(git rev-parse --short upstream/dev)
+          if ! git merge --no-edit -m "Merge upstream dev ($upstream_sha)" upstream/dev; then
+            conflicts=$(git diff --name-only --diff-filter=U | sed 's/^/- /')
+            git merge --abort
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "Upstream sync conflict ($upstream_sha)" \
+              --body "Merging FuzzyGrim/Yamtrack dev ($upstream_sha) into \`mobile\` conflicts in:
+          $conflicts
+
+          Nothing was pushed; the published image stays on the previous build." || true
+            exit 1
+          fi
+          git push origin mobile
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      # Pushes made with GITHUB_TOKEN don't trigger other workflows, so start
+      # the image build explicitly.
+      - name: Build image
+        if: steps.merge.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ashbruh-image.yml --repo "$GITHUB_REPOSITORY" --ref mobile

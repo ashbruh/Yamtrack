@@ -1,0 +1,93 @@
+name: "Fork: test and publish image"
+
+# Runs upstream's full test suite plus the fork's extras with the fork's
+# settings, then publishes ghcr.io/<owner>/yamtrack (amd64 + arm64):
+#   :latest    newest build of the mobile branch
+#   :dev-<sha> pinned to an upstream dev commit
+on:
+  push:
+    branches: [mobile]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: fork-image
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          uv sync --locked --no-default-groups --group test
+          uv run playwright install --with-deps chromium
+          sudo apt-get update && sudo apt-get install -y gettext
+          cd src && uv run manage.py compilemessages
+      - name: Upstream suite + extras (fork settings)
+        env:
+          DJANGO_SETTINGS_MODULE: yamtrack_ext.test_settings
+          SECRET: ci-secret
+        run: uv run src/manage.py test app users integrations lists events api yamtrack_ext --parallel
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version
+        id: v
+        run: |
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+          echo "short=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=dev-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push
+        uses: docker/bake-action@v6
+        with:
+          source: .
+          files: .github/ashbruh/docker-bake.hcl
+          targets: image
+          push: true
+          set: |
+            image.tags=ghcr.io/${{ steps.v.outputs.owner }}/yamtrack:latest
+            image.tags=ghcr.io/${{ steps.v.outputs.owner }}/yamtrack:${{ steps.v.outputs.version }}
+            image.labels.org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            image.labels.org.opencontainers.image.description=Yamtrack dev with the official REST API and mobile extras
+            image.labels.org.opencontainers.image.licenses=AGPL-3.0
+            *.cache-from=type=gha
+            *.cache-to=type=gha,mode=max
+        env:
+          VERSION: ${{ steps.v.outputs.version }}
+
+      # Smoke test the published image: migrations, official API, extras.
+      - name: Smoke test
+        run: |
+          set -euo pipefail
+          img=ghcr.io/${{ steps.v.outputs.owner }}/yamtrack:${{ steps.v.outputs.version }}
+          docker network create ci
+          docker run -d --name redis --network ci redis:8-alpine
+          docker run -d --name yt --network ci -e SECRET=ci -e REDIS_URL=redis://redis:6379 -p 8000:8000 "$img"
+          for i in $(seq 1 60); do curl -fs localhost:8000/api/ext/v1/info && break; sleep 3; done; echo
+          docker exec yt sh -c 'cd /yamtrack && python manage.py shell -c "from users.models import User; User.objects.create_user(\"ci\", password=\"ci-pass-12345\")"'
+          token=$(curl -fs -X POST localhost:8000/api/ext/v1/auth/token -H 'Content-Type: application/json' \
+            -d '{"username":"ci","password":"ci-pass-12345"}' | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+          for ep in api/v1/info/ api/v1/media/ api/v1/calendar/ api/v1/lists/ api/v1/statistics/; do
+            code=$(curl -s -o /tmp/out -w '%{http_code}' -H "Authorization: Bearer $token" "localhost:8000/$ep")
+            echo "$ep -> $code"; [ "$code" = 200 ] || { cat /tmp/out; docker logs yt | tail -50; exit 1; }
+          done
