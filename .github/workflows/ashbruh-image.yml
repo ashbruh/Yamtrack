@@ -1,7 +1,7 @@
 name: "Fork: test and publish image"
 
-# Runs upstream's full test suite plus the fork's extras with the fork's
-# settings, then publishes ghcr.io/<owner>/yamtrack (amd64 + arm64):
+# Runs upstream's API/model/view test suites plus the fork's extras with the
+# fork's settings, then publishes ghcr.io/<owner>/yamtrack (amd64 + arm64):
 #   :latest    newest build of the mobile branch
 #   :dev-<sha> pinned to an upstream dev commit
 on:
@@ -31,11 +31,23 @@ jobs:
           uv run playwright install --with-deps chromium
           sudo apt-get update && sudo apt-get install -y gettext
           cd src && uv run manage.py compilemessages
-      - name: Upstream suite + extras (fork settings)
+      # Upstream's own CI runs its full suite on every dev commit. Here we run
+      # it again with the fork's settings to prove the extras break nothing,
+      # minus the provider/import tests that call live third-party APIs (they
+      # need upstream's API-key secrets and otherwise stall on rate limits).
+      - name: Upstream suites + extras (fork settings)
         env:
           DJANGO_SETTINGS_MODULE: yamtrack_ext.test_settings
           SECRET: ci-secret
-        run: uv run src/manage.py test app users integrations lists events api yamtrack_ext --parallel
+        run: |
+          cd src && uv run manage.py test --parallel \
+            app.tests.models app.tests.views app.tests.test_tracking app.tests.test_details \
+            app.tests.test_forms app.tests.test_helpers app.tests.test_history_processor \
+            app.tests.test_statistics app.tests.test_date_range app.tests.test_templatetags \
+            app.tests.test_middleware users lists events api \
+            integrations.tests.test_webhooks_jellyfin integrations.tests.test_webhooks_plex \
+            integrations.tests.test_webhooks_emby integrations.tests.test_anime_mappings \
+            integrations.tests.test_exports yamtrack_ext
 
   image:
     needs: test

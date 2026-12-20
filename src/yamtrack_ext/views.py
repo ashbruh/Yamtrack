@@ -7,6 +7,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate
 from django.core.cache import cache
 from django.utils.dateparse import parse_datetime
+from drf_spectacular.utils import extend_schema
 from rest_framework import permissions
 from rest_framework import views as drf_views
 from rest_framework.response import Response
@@ -61,6 +62,7 @@ def _client_ip(request):
     return request.META.get("HTTP_X_REAL_IP") or request.META.get("REMOTE_ADDR", "")
 
 
+@extend_schema(exclude=True)
 class ExtInfoView(drf_views.APIView):
     """Unauthenticated: which extras this server offers (feature detection)."""
 
@@ -78,6 +80,7 @@ class ExtInfoView(drf_views.APIView):
         )
 
 
+@extend_schema(exclude=True)
 class TokenView(drf_views.APIView):
     """Exchange a username and password for the user's API token.
 
@@ -114,6 +117,7 @@ class TokenView(drf_views.APIView):
         return Response({"token": user.token, "username": user.username})
 
 
+@extend_schema(exclude=True)
 class ResolveView(drf_views.APIView):
     """GET: map external IDs to the user's Yamtrack media and its watch state.
 
@@ -131,6 +135,7 @@ class ResolveView(drf_views.APIView):
         )
 
 
+@extend_schema(exclude=True)
 class ScrobbleView(drf_views.APIView):
     """POST: record (or undo) a watch identified by external IDs.
 
@@ -180,6 +185,7 @@ class ScrobbleView(drf_views.APIView):
         return Response(payload, status=status)
 
 
+@extend_schema(exclude=True)
 class UpNextView(drf_views.APIView):
     """GET: in-progress and planned media, like Yamtrack's home page.
 
@@ -230,6 +236,7 @@ class UpNextView(drf_views.APIView):
         return Response({"sections": sections})
 
 
+@extend_schema(exclude=True)
 class SeasonEpisodesView(drf_views.APIView):
     """GET: a season's episodes with metadata, exact air time and the user's watches.
 

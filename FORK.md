@@ -11,7 +11,8 @@ and the Nuvio integration. Image: **`ghcr.io/ashbruh/yamtrack:latest`** (amd64 +
   `.github/ashbruh/`, `.github/workflows/ashbruh-*.yml` and this file. No upstream file
   is edited, so merges don't conflict.
 - `ashbruh-sync.yml` merges upstream `dev` daily. `ashbruh-image.yml` then runs
-  upstream's full test suite plus the extras' tests and publishes the image.
+  upstream's API, model, view and webhook test suites with the fork's settings, plus the
+  extras' tests, and publishes the image.
 - The image is upstream's Dockerfile with `DJANGO_SETTINGS_MODULE=yamtrack_ext.settings`.
 - If a merge ever conflicts, the sync opens an issue and nothing is published.
 
