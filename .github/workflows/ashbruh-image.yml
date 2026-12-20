@@ -40,7 +40,7 @@ jobs:
           DJANGO_SETTINGS_MODULE: yamtrack_ext.test_settings
           SECRET: ci-secret
         run: |
-          cd src && uv run manage.py test --parallel \
+          cd src && uv run manage.py test --parallel auto \
             app.tests.models app.tests.views app.tests.test_tracking app.tests.test_details \
             app.tests.test_forms app.tests.test_helpers app.tests.test_history_processor \
             app.tests.test_statistics app.tests.test_date_range app.tests.test_templatetags \
