@@ -55,7 +55,18 @@ jobs:
           Nothing was pushed; the published image stays on the previous build." || true
             exit 1
           fi
-          git push origin mobile
+          if ! git push origin mobile; then
+            # GITHUB_TOKEN may not push commits that change files under
+            # .github/workflows, which upstream does now and then.
+            title="Upstream sync can't push ($upstream_sha)"
+            if [ -z "$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"Upstream sync can't push\" in:title" --json number --jq '.[0].number // empty')" ]; then
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+                --body "The merge of FuzzyGrim/Yamtrack dev ($upstream_sha) is clean, but GitHub refused the push, most likely because upstream changed files under \`.github/workflows\`, which the default token may not push.
+
+          Fix: create a fine-grained personal access token for this repository with **Contents: read and write** and **Workflows: read and write**, save it as the repository secret \`FORK_SYNC_TOKEN\`, then run this workflow again." || true
+            fi
+            exit 1
+          fi
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       # Pushes made with GITHUB_TOKEN don't trigger other workflows, so start
