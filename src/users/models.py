@@ -318,6 +318,11 @@ class User(AbstractUser):
     )
 
     # Tracking settings
+    include_specials = models.BooleanField(
+        default=True,
+        help_text="Count specials towards TV show status and list them as seasons",
+    )
+
     quick_watch_date = models.CharField(
         max_length=20,
         default=QuickWatchDateChoices.CURRENT_DATE,
@@ -686,6 +691,7 @@ class User(AbstractUser):
             "steam": "Import from Steam",
             "imdb": "Import from IMDB",
             "goodreads": "Import from GoodReads",
+            "netflix": "Import from Netflix",
         }
 
         # Reverse mapping to get source from task name
