@@ -21,6 +21,9 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    env:
+      # With FORK_SYNC_TOKEN the push itself starts the image build.
+      USING_PAT: ${{ secrets.FORK_SYNC_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -47,6 +50,7 @@ jobs:
           if ! git merge --no-edit -m "Merge upstream dev ($upstream_sha)" upstream/dev; then
             conflicts=$(git diff --name-only --diff-filter=U | sed 's/^/- /')
             git merge --abort
+            echo "::error title=Upstream sync conflict::Merging upstream dev ($upstream_sha) conflicts in: $(echo $conflicts)"
             gh issue create --repo "$GITHUB_REPOSITORY" \
               --title "Upstream sync conflict ($upstream_sha)" \
               --body "Merging FuzzyGrim/Yamtrack dev ($upstream_sha) into \`mobile\` conflicts in:
@@ -56,6 +60,7 @@ jobs:
             exit 1
           fi
           if ! git push origin mobile; then
+            echo "::error title=Upstream sync can't push::GitHub refused the push of upstream dev ($upstream_sha), most likely because it changes .github/workflows. Set the FORK_SYNC_TOKEN secret (fine-grained token: Contents + Workflows read/write) and re-run."
             # GITHUB_TOKEN may not push commits that change files under
             # .github/workflows, which upstream does now and then.
             title="Upstream sync can't push ($upstream_sha)"
@@ -72,7 +77,7 @@ jobs:
       # Pushes made with GITHUB_TOKEN don't trigger other workflows, so start
       # the image build explicitly.
       - name: Build image
-        if: steps.merge.outputs.changed == 'true'
+        if: steps.merge.outputs.changed == 'true' && env.USING_PAT != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ashbruh-image.yml --repo "$GITHUB_REPOSITORY" --ref mobile
